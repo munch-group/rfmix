@@ -26,3 +26,6 @@ _freeze/
 .DS_Store
 ._*
 .claude/settings.local.json
+
+# Commits brought in by `walls fetch` (see its --help)
+walls-fetch.bundle

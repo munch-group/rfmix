@@ -69,7 +69,7 @@ standalone entry point.
 pixi run test
 pixi run smoke
 pixi run release-check   # the checks before a release
-pixi run release minor   # release a version (GitHub release and tag)
+pixi run release minor   # release a version: checks, local tag, and a gh command to run
 ```
 
 The `notebook` environment (`pixi shell -e notebook`) has Jupyter, seaborn,
