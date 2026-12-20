@@ -1,0 +1,10 @@
+# Changes here will be overwritten by Copier; do not edit by hand.
+_commit: 9c8d212
+_src_path: gh:munch-group/munch-group-tool
+author_email: kaspermunch@birc.au.dk
+author_name: Kasper Munch
+copyright_year: '2024'
+description: Local ancestry inference with RFMix as a gwf module
+package_name: rfmix
+project_name: rfmix
+smoke_in_ci: true

@@ -1,0 +1,29 @@
+---
+title: Output files
+---
+
+For each analysis `name` and set `set`, under `<output_dir>/<name>/`:
+
+| Step | Target | Output key | File |
+|:---|:---|:---|:---|
+| `prep` | `<key>_prep_<name>_<set>` | `reference`, `reference_index` | `<set>_ref.bcf`, `.csi`: the reference samples |
+| | | `query`, `query_index` | `<set>_query.bcf`, `.csi`: the query samples |
+| `rfmix` | `<key>_rfmix_<name>_<set>_<chrom>` | `msp` | `<prefix><chrom>.msp.tsv`: most likely ancestry per CRF window and haplotype |
+| | | `fb` | `<prefix><chrom>.fb.tsv`: forward-backward ancestry probabilities per site |
+| | | `Q` | `<prefix><chrom>.rfmix.Q`: global ancestry fractions per individual |
+| | | `sis` | `<prefix><chrom>.sis.tsv`: posteriors for the reference panel (with `reanalyze_reference`) |
+
+`<prefix>` is the set's `output_prefix`, by default `<set>_`. The file
+formats are described in the [RFMix manual](https://github.com/slowkoni/rfmix/blob/master/MANUAL.md).
+
+The step and output key name files in references from other modules (see
+[Use as a submodule](submodule.qmd)): `@rfmix:rfmix:msp` is every `.msp.tsv`
+file, and `@rfmix:rfmix/<name>_<set>_<chrom>:msp` one of them.
+
+Records written every time the workflow is defined:
+
+| File | Content |
+|:---|:---|
+| `config.yml` | the configuration used, with defaults filled in |
+| `provenance.json` | the module's and project's commits and uncommitted changes, the sha256 of `pixi.lock` and of the configuration, gwf's version |
+| `provenance-history.jsonl` | a time-stamped line each time `provenance.json` changed |

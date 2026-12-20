@@ -1,0 +1,57 @@
+# Analyses run by the standalone workflow (`gwf run` in this folder).
+#
+# A parent project lists this module in its own analyses.yml in the same way,
+# with `path` pointing at the submodule (e.g. modules/rfmix).
+# Paths are relative to the folder holding this file.
+
+# Slurm account for every target (leave empty to run locally)
+account:
+
+modules:
+  # The key ("rfmix") prefixes every target name.
+  rfmix:
+    path: .
+    output_dir: steps/rfmix
+
+    # --- the module's own configuration (see SCHEMA in rfmix_workflow.py) ---
+    min_maf: 0.01
+    em_iterations: 3
+    generations: 100
+    reanalyze_reference: true
+
+    analyses:
+      # Simulated example data (data/README.md): small enough for a laptop.
+      - name: example
+        sample_map: data/example/sample_map.tsv
+        query_samples: data/example/query_samples.txt
+        generations: 30
+        resources:
+          prep: {cores: 1, memory: 1g, walltime: "00:10:00"}
+          rfmix: {cores: 1, memory: 2g, walltime: "00:30:00"}
+        sets:
+          - name: aut
+            vcfs: [data/example/chr1.vcf.gz, data/example/chr2.vcf.gz]
+            chromosomes: [chr1, chr2]
+            genetic_map: data/example/genetic_map.tsv
+          - name: X
+            vcfs: data/example/chrX.vcf.gz
+            chromosomes: [chrX]
+            genetic_map: data/example/genetic_map.tsv
+
+      # A real analysis looks like this (sample lists can also be given
+      # inline, as YAML lists):
+      #
+      # - name: baboons
+      #   sample_map: data/baboons/ref_names.txt
+      #   query_samples: data/baboons/query.txt
+      #   sets:
+      #     - name: aut
+      #       vcfs: [/path/to/chr1.vcf.gz, /path/to/chr2.vcf.gz]
+      #       chromosomes: [chr1, chr2]
+      #       genetic_map: data/baboons/autosome_map.tsv
+      #       output_prefix: ""
+      #     - name: X_female
+      #       vcfs: [/path/to/chrX_females.vcf.gz]
+      #       chromosomes: [chrX]
+      #       genetic_map: data/baboons/x_map.tsv
+      #       output_prefix: female_
