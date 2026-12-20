@@ -1,0 +1,282 @@
+[
+  {
+    "objectID": "index.html",
+    "href": "index.html",
+    "title": "rfmix",
+    "section": "",
+    "text": "Local ancestry inference with RFMix as a gwf module\nFor each analysis and set of chromosomes (say, the autosomes and chrX), the workflow extracts a reference panel and the query samples from VCF files into two BCF files with bcftools, and runs RFMix v2 on each chromosome. Both tools come from bioconda, pinned in pixi.lock.\nThis repository is a gwf analysis module. It runs on its own, driven by analyses.yml, and as a component of a larger gwf project that adds it as a git submodule and lists it in its own analyses.yml.",
+    "crumbs": [
+      "rfmix"
+    ]
+  },
+  {
+    "objectID": "index.html#run-it-on-its-own",
+    "href": "index.html#run-it-on-its-own",
+    "title": "rfmix",
+    "section": "Run it on its own",
+    "text": "Run it on its own\n\n\nTerminal\n\ngit clone https://github.com/munch-group/rfmix.git\ncd rfmix\npixi install --frozen          # the workflow definition environment\npixi run install-envs          # the tool environment the jobs run in\npixi run gwf config set backend slurm   # on a Slurm cluster\npixi run gwf run\npixi run gwf status\n\nanalyses.yml lists the analyses (see Configuration), and the outputs land in steps/rfmix/ (see Output files). To try it on a laptop, start workers in a second terminal with pixi run gwf -b local workers and use pixi run gwf -b local run, or run pixi run smoke, which does both. The example in analyses.yml runs on a small simulated data set in data/example/ in a few minutes.",
+    "crumbs": [
+      "rfmix"
+    ]
+  },
+  {
+    "objectID": "index.html#use-it-in-a-project",
+    "href": "index.html#use-it-in-a-project",
+    "title": "rfmix",
+    "section": "Use it in a project",
+    "text": "Use it in a project\nSee Use as a submodule.",
+    "crumbs": [
+      "rfmix"
+    ]
+  },
+  {
+    "objectID": "reproducibility.html",
+    "href": "reproducibility.html",
+    "title": "Reproducibility",
+    "section": "",
+    "text": "A result is reproducible when the commit of the project that produced it determines everything that went into it. The module template makes that so by keeping each of these fixed and recorded:",
+    "crumbs": [
+      "Reproducibility"
+    ]
+  },
+  {
+    "objectID": "reproducibility.html#uncommitted-changes",
+    "href": "reproducibility.html#uncommitted-changes",
+    "title": "Reproducibility",
+    "section": "Uncommitted changes",
+    "text": "Uncommitted changes\nDefining the workflow (any gwf command) fails when the module or the project has uncommitted changes, including untracked files that are not ignored. Set GWF_ALLOW_DIRTY=1 while developing; provenance.json then records the changes. Outputs (steps/), gwf’s state (.gwf/) and pixi’s environments (.pixi/) must be ignored by .gitignore. Changes to .gwfconf.json are not counted: it holds gwf’s runtime settings.",
+    "crumbs": [
+      "Reproducibility"
+    ]
+  },
+  {
+    "objectID": "reproducibility.html#when-targets-rerun",
+    "href": "reproducibility.html#when-targets-rerun",
+    "title": "Reproducibility",
+    "section": "When targets rerun",
+    "text": "When targets rerun\ngwf reruns a target when an input is newer than an output, and, with spec hashes on (use_spec_hashes in .gwfconf.json), when its spec text changes. The module makes everything that matters part of the spec:\n\nparameters are on the command line in the spec;\nevery spec starts with comments holding the sha256 of the module’s pixi.lock and of the scripts and configuration files it reads (m.stamp(...)), so changing a script reruns the targets that use it, and changing the environment reruns everything that runs in it;\nspecs hold no absolute paths: paths are relative to the workflow’s folder, and pixi is found when the job runs. Moving or cloning the project elsewhere therefore reruns nothing.",
+    "crumbs": [
+      "Reproducibility"
+    ]
+  },
+  {
+    "objectID": "reproducibility.html#software",
+    "href": "reproducibility.html#software",
+    "title": "Reproducibility",
+    "section": "Software",
+    "text": "Software\nThe tool environment holds the analysis software; the default environment holds only what defining the workflow needs. Software that is not on conda-forge or bioconda goes into the munch-group conda channel, rather than being run from a path on the cluster.\nInstall the tool environments before submitting jobs (pixi run install-envs), so that jobs do not all install them at once.",
+    "crumbs": [
+      "Reproducibility"
+    ]
+  },
+  {
+    "objectID": "reproducibility.html#data",
+    "href": "reproducibility.html#data",
+    "title": "Reproducibility",
+    "section": "Data",
+    "text": "Data\nDownload external data in a target that checks the file against a known sha256, from a versioned source (a Zenodo DOI, a release of a database), over https:\ndef download(m, url, sha256, output):\n    spec = f\"\"\"\nset -euo pipefail\ncurl -fsSL -o {output}.tmp {url}\necho \"{sha256}  {output}.tmp\" | sha256sum -c -\nmv {output}.tmp {output}\n\"\"\"\n    return AnonymousTarget(inputs=[], outputs=[output], spec=spec,\n                           working_dir=m.workdir)",
+    "crumbs": [
+      "Reproducibility"
+    ]
+  },
+  {
+    "objectID": "reproducibility.html#releasing",
+    "href": "reproducibility.html#releasing",
+    "title": "Reproducibility",
+    "section": "Releasing",
+    "text": "Releasing\nTag module releases with semantic versions (v1.2.0). When a paper or report is finished, tag the parent project and archive it (e.g. on Zenodo, with its submodules); the tag then pins every module, lock file and configuration.",
+    "crumbs": [
+      "Reproducibility"
+    ]
+  },
+  {
+    "objectID": "configuration.html",
+    "href": "configuration.html",
+    "title": "Configuration",
+    "section": "",
+    "text": "The workflow is configured in analyses.yml. The same file format serves a standalone run of this module and a parent project combining several modules:\nPaths are relative to the folder holding analyses.yml. The configuration is checked against SCHEMA in rfmix_workflow.py when the workflow is defined: unknown keys, missing keys and wrong types are errors, and defaults are filled in. The configuration actually used is written to &lt;output_dir&gt;/config.yml.",
+    "crumbs": [
+      "Configuration"
+    ]
+  },
+  {
+    "objectID": "configuration.html#what-runs",
+    "href": "configuration.html#what-runs",
+    "title": "Configuration",
+    "section": "What runs",
+    "text": "What runs\nFor each analysis and each of its sets of chromosomes:\n\nprep concatenates the set’s VCF files, keeps the set’s chromosomes, and writes the reference samples and the query samples to two BCF files (with indexes). Sites are filtered on minor allele frequency in each file separately (min_maf).\nrfmix runs RFMix on each chromosome of the set, with the analysis’s sample map and the set’s genetic map.",
+    "crumbs": [
+      "Configuration"
+    ]
+  },
+  {
+    "objectID": "configuration.html#the-modules-keys",
+    "href": "configuration.html#the-modules-keys",
+    "title": "Configuration",
+    "section": "The module’s keys",
+    "text": "The module’s keys\nThese settings apply to every analysis; an analysis can override each of them (except analyses).\n\n\n\n\n\n\n\n\nKey\nDefault\nMeaning\n\n\n\n\nmin_maf\n0.01\nminimum minor allele frequency (bcftools view -q MAF:minor), in the reference and query files separately; null keeps every site\n\n\nem_iterations\n3\nRFMix -e: maximum number of EM iterations\n\n\ngenerations\n100\nRFMix -G: average number of generations since admixture\n\n\nreanalyze_reference\ntrue\nRFMix --reanalyze-reference\n\n\nrandom_seed\nnull\nRFMix --random-seed; null uses RFMix’s default\n\n\nrfmix_args\n\"\"\nfurther RFMix options, as given, e.g. \"--crf-spacing=0.2 --trees=200\"\n\n\nresources\n\ngwf options per step (prep, rfmix)\n\n\nanalyses\nrequired\nlist of analyses, below\n\n\n\nEach analysis:\n\n\n\n\n\n\n\n\nKey\nDefault\nMeaning\n\n\n\n\nname\nrequired\nlabel used in target names and output folders\n\n\nsample_map\nrequired\nRFMix sample map: reference sample and population, tab-separated, one per line\n\n\nquery_samples\nrequired\nthe samples to infer local ancestry for: a list, or a file with one per line\n\n\nreference_samples\nthe sample map’s samples\nreference samples to extract: a list, or a file\n\n\nsets\nrequired\nsets of chromosomes, below\n\n\n\nEach set:\n\n\n\n\n\n\n\n\nKey\nDefault\nMeaning\n\n\n\n\nname\nrequired\nlabel used in target and file names (aut, X, …)\n\n\nvcfs\nrequired\nVCF or BCF file(s) holding both reference and query samples, concatenated in the order given (one file per chromosome, or one file for all)\n\n\nchromosomes\nrequired\nchromosomes to keep and run RFMix on, as named in the VCFs\n\n\ngenetic_map\nrequired\nRFMix genetic map: chromosome, position, cM; tab-separated, no header\n\n\noutput_prefix\n&lt;set name&gt;_\nprefix of the RFMix output files",
+    "crumbs": [
+      "Configuration"
+    ]
+  },
+  {
+    "objectID": "configuration.html#resources",
+    "href": "configuration.html#resources",
+    "title": "Configuration",
+    "section": "Resources",
+    "text": "Resources\nEvery step takes gwf options (cores, memory, walltime, account, …), module-wide or per analysis; the analysis’s own win. The defaults are prep: 2 cores, 8g, 4 hours; rfmix: 10 cores, 200g, 12 hours. RFMix is given as many threads as the target has cores.\n    resources:\n      rfmix: {cores: 16, memory: 300g, walltime: \"24:00:00\"}\n    analyses:\n      - name: small\n        ...\n        resources:\n          rfmix: {cores: 4, memory: 32g}",
+    "crumbs": [
+      "Configuration"
+    ]
+  },
+  {
+    "objectID": "configuration.html#other-keys-of-a-module-section",
+    "href": "configuration.html#other-keys-of-a-module-section",
+    "title": "Configuration",
+    "section": "Other keys of a module section",
+    "text": "Other keys of a module section\n\n\n\n\n\n\n\nKey\nMeaning\n\n\n\n\npath\nfolder of the module\n\n\noutput_dir\nfolder for all of the module’s output, default steps/&lt;key&gt;\n\n\nrun_prefix\nreplaces the command that runs tools in the module’s pixi tool environment, e.g. \"\" to use the programs on PATH (not reproducible)",
+    "crumbs": [
+      "Configuration"
+    ]
+  },
+  {
+    "objectID": "configuration.html#the-earlier-python-interface",
+    "href": "configuration.html#the-earlier-python-interface",
+    "title": "Configuration",
+    "section": "The earlier Python interface",
+    "text": "The earlier Python interface\nWorkflows written for the module before it moved to the template call rfmix_workflow(gwf, analyzes, output_dir, vcf_files, autosome_rec_map, x_rec_map). That still works, through rfmix_workflow.py (not workflow.py, which is now the standalone entry point):\nfrom modules.rfmix.rfmix_workflow import rfmix_workflow\nIt writes the same files as before, but the target names are new, and the sample map must still be at &lt;output_dir&gt;/&lt;analysis&gt;/ref_names.txt. New projects should use analyses.yml.",
+    "crumbs": [
+      "Configuration"
+    ]
+  },
+  {
+    "objectID": "outputs.html",
+    "href": "outputs.html",
+    "title": "Output files",
+    "section": "",
+    "text": "For each analysis name and set set, under &lt;output_dir&gt;/&lt;name&gt;/:\n\n\n\n\n\n\n\n\n\nStep\nTarget\nOutput key\nFile\n\n\n\n\nprep\n&lt;key&gt;_prep_&lt;name&gt;_&lt;set&gt;\nreference, reference_index\n&lt;set&gt;_ref.bcf, .csi: the reference samples\n\n\n\n\nquery, query_index\n&lt;set&gt;_query.bcf, .csi: the query samples\n\n\nrfmix\n&lt;key&gt;_rfmix_&lt;name&gt;_&lt;set&gt;_&lt;chrom&gt;\nmsp\n&lt;prefix&gt;&lt;chrom&gt;.msp.tsv: most likely ancestry per CRF window and haplotype\n\n\n\n\nfb\n&lt;prefix&gt;&lt;chrom&gt;.fb.tsv: forward-backward ancestry probabilities per site\n\n\n\n\nQ\n&lt;prefix&gt;&lt;chrom&gt;.rfmix.Q: global ancestry fractions per individual\n\n\n\n\nsis\n&lt;prefix&gt;&lt;chrom&gt;.sis.tsv: posteriors for the reference panel (with reanalyze_reference)\n\n\n\n&lt;prefix&gt; is the set’s output_prefix, by default &lt;set&gt;_. The file formats are described in the RFMix manual.\nThe step and output key name files in references from other modules (see Use as a submodule): @rfmix:rfmix:msp is every .msp.tsv file, and @rfmix:rfmix/&lt;name&gt;_&lt;set&gt;_&lt;chrom&gt;:msp one of them.\nRecords written every time the workflow is defined:\n\n\n\n\n\n\n\nFile\nContent\n\n\n\n\nconfig.yml\nthe configuration used, with defaults filled in\n\n\nprovenance.json\nthe module’s and project’s commits and uncommitted changes, the sha256 of pixi.lock and of the configuration, gwf’s version\n\n\nprovenance-history.jsonl\na time-stamped line each time provenance.json changed",
+    "crumbs": [
+      "Output files"
+    ]
+  },
+  {
+    "objectID": "submodule.html",
+    "href": "submodule.html",
+    "title": "Use as a submodule",
+    "section": "",
+    "text": "A parent project combines modules by adding them as git submodules and listing them in its own analyses.yml. All targets end up in one gwf workflow, so gwf works out the dependencies between modules from the files they declare.",
+    "crumbs": [
+      "Use as a submodule"
+    ]
+  },
+  {
+    "objectID": "submodule.html#add-the-module",
+    "href": "submodule.html#add-the-module",
+    "title": "Use as a submodule",
+    "section": "Add the module",
+    "text": "Add the module\n\n\nTerminal\n\ngit submodule add https://github.com/munch-group/rfmix.git modules/rfmix\ncd modules/rfmix && git checkout v1.0.0 && cd ../..   # a released version\ngit add .gitmodules modules/rfmix\ngit commit -m \"Add rfmix v1.0.0\"\n\nThe parent’s commit records the module’s exact commit: that is what makes the project’s results reproducible. Use released versions (tags) where you can.",
+    "crumbs": [
+      "Use as a submodule"
+    ]
+  },
+  {
+    "objectID": "submodule.html#the-parent-project",
+    "href": "submodule.html#the-parent-project",
+    "title": "Use as a submodule",
+    "section": "The parent project",
+    "text": "The parent project\nThe parent needs, at its root:\n\nworkflow.py and _gwfmodule.py: copy them from this module (they belong to the module template, and are the same in every module);\n.gwfconf.json with \"use_spec_hashes\": true, and a .gitignore that ignores steps/ and .gwf/ (copy both from this module);\na pixi.toml whose default environment has gwf and pyyaml: this is the Python that imports the modules’ *_workflow.py files;\nanalyses.yml, listing the modules.\n\naccount: my-project\nmodules:\n  rfmix:\n    path: modules/rfmix\n    analyses:\n      - name: baboons\n        sample_map: data/ref_names.txt\n        query_samples: data/query_samples.txt\n        sets:\n          - name: aut\n            vcfs: [vcf/chr1.vcf.gz, vcf/chr2.vcf.gz]\n            chromosomes: [chr1, chr2]\n            genetic_map: data/autosome_map.tsv\n  downstream:\n    path: modules/other-module\n    analyses:\n      - name: tracts\n        local_ancestry: \"@rfmix:rfmix:msp\"     # every .msp.tsv file\nThen:\n\n\nTerminal\n\npixi run python _gwfmodule.py install-envs   # every module's tool environment\npixi run gwf run",
+    "crumbs": [
+      "Use as a submodule"
+    ]
+  },
+  {
+    "objectID": "submodule.html#references-to-other-modules-outputs",
+    "href": "submodule.html#references-to-other-modules-outputs",
+    "title": "Use as a submodule",
+    "section": "References to other modules’ outputs",
+    "text": "References to other modules’ outputs\nA string value starting with @ refers to outputs of a module listed earlier in the file:\n\n\n\n\n\n\n\nReference\nValue\n\n\n\n\n@module:step\nlist of all outputs of the step’s targets\n\n\n@module:step:output\nlist of that named output of each of the step’s targets\n\n\n@module:step/analysis:output\nthat one file, as a string\n\n\n\n@@ stands for a literal @. rfmix runs one target per chromosome, so its “analysis” part names the analysis, set and chromosome: @rfmix:rfmix/baboons_aut_chr1:msp. In the other direction, vcfs can refer to another module’s VCF outputs.\nFor wiring that this cannot express, call the modules’ build() from Python instead: workflow_from_yaml in _gwfmodule.py shows how, and build() returns the targets by step.",
+    "crumbs": [
+      "Use as a submodule"
+    ]
+  },
+  {
+    "objectID": "submodule.html#several-uses-of-one-module",
+    "href": "submodule.html#several-uses-of-one-module",
+    "title": "Use as a submodule",
+    "section": "Several uses of one module",
+    "text": "Several uses of one module\nThe same module can appear under several keys (with different configurations); the key prefixes the target names and is the default output folder, so the uses do not collide.",
+    "crumbs": [
+      "Use as a submodule"
+    ]
+  },
+  {
+    "objectID": "submodule.html#updating-the-module",
+    "href": "submodule.html#updating-the-module",
+    "title": "Use as a submodule",
+    "section": "Updating the module",
+    "text": "Updating the module\n\n\nTerminal\n\ncd modules/rfmix\ngit fetch --tags && git checkout v1.1.0\ncd ../..\npixi run python _gwfmodule.py install-envs\npixi run gwf status        # see what the update makes rerun\ngit commit -am \"Update rfmix to v1.1.0\"\n\nChange the module itself in its own repository (or on a branch inside the submodule), release it, and then update the parent. While the submodule has uncommitted changes, the workflow refuses to run unless GWF_ALLOW_DIRTY=1 is set (see Reproducibility).",
+    "crumbs": [
+      "Use as a submodule"
+    ]
+  },
+  {
+    "objectID": "developing.html",
+    "href": "developing.html",
+    "title": "Developing the module",
+    "section": "",
+    "text": "File\nRole\nOwner\n\n\n\n\nrfmix_workflow.py\nSCHEMA and build(): the module’s targets\nyou\n\n\nscripts/\nprograms the targets run, in the tool environment (none: rfmix’s targets run bcftools and rfmix directly)\nyou\n\n\nanalyses.yml\nthe standalone workflow’s configuration\nyou\n\n\npixi.toml, pixi.lock\nenvironments: default (workflow definition, tests), tool (rfmix, bcftools), docs, notebook (interactive work)\nyou, on the template’s base\n\n\ntest/\nunit tests\nyou\n\n\ndata/\nsmall example data, so that CI can run the whole workflow (data/example/make_example.py simulates it)\nyou\n\n\ndocs/\nthis site\nyou\n\n\nworkflow.py, _gwfmodule.py, tools/\nthe standalone entry point and shared helpers\ntemplate\n\n\n.github/workflows/\nCI, docs, template updates\ntemplate\n\n\n\nFiles owned by the template are replaced by template updates: change them in munch-group-tool instead.",
+    "crumbs": [
+      "Developing the module"
+    ]
+  },
+  {
+    "objectID": "developing.html#layout",
+    "href": "developing.html#layout",
+    "title": "Developing the module",
+    "section": "",
+    "text": "File\nRole\nOwner\n\n\n\n\nrfmix_workflow.py\nSCHEMA and build(): the module’s targets\nyou\n\n\nscripts/\nprograms the targets run, in the tool environment (none: rfmix’s targets run bcftools and rfmix directly)\nyou\n\n\nanalyses.yml\nthe standalone workflow’s configuration\nyou\n\n\npixi.toml, pixi.lock\nenvironments: default (workflow definition, tests), tool (rfmix, bcftools), docs, notebook (interactive work)\nyou, on the template’s base\n\n\ntest/\nunit tests\nyou\n\n\ndata/\nsmall example data, so that CI can run the whole workflow (data/example/make_example.py simulates it)\nyou\n\n\ndocs/\nthis site\nyou\n\n\nworkflow.py, _gwfmodule.py, tools/\nthe standalone entry point and shared helpers\ntemplate\n\n\n.github/workflows/\nCI, docs, template updates\ntemplate\n\n\n\nFiles owned by the template are replaced by template updates: change them in munch-group-tool instead.",
+    "crumbs": [
+      "Developing the module"
+    ]
+  },
+  {
+    "objectID": "developing.html#rules-for-rfmix_workflow.py",
+    "href": "developing.html#rules-for-rfmix_workflow.py",
+    "title": "Developing the module",
+    "section": "Rules for rfmix_workflow.py",
+    "text": "Rules for rfmix_workflow.py\n\nImport only the standard library, PyYAML and gwf: the file runs in the parent project’s Python. The analysis software belongs in the tool environment, and runs through m.run in specs.\nNo work at import time, no global state, no mutable default arguments.\nDescribe every configuration key in SCHEMA, with defaults where they make sense, and keep the Configuration page in step.\nName targets m.target_name(step, analysis) and write only under m.path(...). Return the targets as {step: [targets]}.\nGive every AnonymousTarget working_dir=m.workdir.\nStart every spec with m.stamp(...) of the scripts and configuration files it reads. Write outputs to a temporary name and move them into place last, so a failed job leaves no output that looks complete.\nRefer to the module’s files with m.script(name) and m.file(path).",
+    "crumbs": [
+      "Developing the module"
+    ]
+  },
+  {
+    "objectID": "developing.html#checks",
+    "href": "developing.html#checks",
+    "title": "Developing the module",
+    "section": "Checks",
+    "text": "Checks\n\n\nTerminal\n\npixi run test     # schema, build(), helpers\npixi run smoke    # the whole example workflow with the local backend\n\nCI runs pixi run test on every push and pull request, and pixi run smoke after it (smoke_in_ci in .copier-answers.yml decides; change it with copier update --data smoke_in_ci=...). After changing pixi.toml, run pixi install --all and commit pixi.lock.\nIf the example in analyses.yml takes too long for a smoke run, write a smaller configuration (e.g. test/smoke/analyses.yml, with paths relative to the module folder) and point the smoke task at it in pixi.toml: bash tools/smoke-run.sh 1200 test/smoke/analyses.yml. workflow.py reads the file named by GWF_ANALYSES, so GWF_ANALYSES=test/smoke/analyses.yml gwf status shows that workflow.",
+    "crumbs": [
+      "Developing the module"
+    ]
+  },
+  {
+    "objectID": "developing.html#releasing",
+    "href": "developing.html#releasing",
+    "title": "Developing the module",
+    "section": "Releasing",
+    "text": "Releasing\nRelease a version when the module changes in a way a parent project should pick up, and tag it with a semantic version: v1.0.0, then v1.1.0 for new features and settings, v1.0.1 for fixes, v2.0.0 when a configuration that worked before no longer does, or gives different results. Parent projects pin the submodule to these tags.\nOn main, with everything committed:\n\n\nTerminal\n\npixi run release minor --dry-run   # the checks, and the command it would print\npixi run release minor             # or major, patch, an exact version; --pre for an rc\n\ntools/release.sh needs no network or login. It takes the next version from the latest local vX.Y.Z tag (the version lives only in the tags) and runs pixi run release-check: in a fresh clone of the commit (with downloads/, if there is one) it checks that pixi.lock is current, runs the unit tests and the whole example workflow. Then it tags the commit locally and prints one gh command. Push main if you have not, and run that command anywhere you are logged in to GitHub; it does not touch the repository folder. It checks that the Tests workflow passed on the commit and creates the GitHub release, and with it the tag. The script also prints how to move a parent project to the new version. pixi run release-check alone runs only the local checks.",
+    "crumbs": [
+      "Developing the module"
+    ]
+  },
+  {
+    "objectID": "developing.html#template-updates",
+    "href": "developing.html#template-updates",
+    "title": "Developing the module",
+    "section": "Template updates",
+    "text": "Template updates\nA weekly workflow opens a pull request when the template has a new release. To update by hand: pixi exec copier update (with a clean working tree), then pixi install --all, pixi run test and pixi run smoke.",
+    "crumbs": [
+      "Developing the module"
+    ]
+  }
+]
