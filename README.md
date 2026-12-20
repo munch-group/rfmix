@@ -68,6 +68,7 @@ standalone entry point.
 ```bash
 pixi run test
 pixi run smoke
+pixi run release-check   # before tagging a release
 ```
 
 The `notebook` environment (`pixi shell -e notebook`) has Jupyter, seaborn,

@@ -21,7 +21,7 @@ gwf project that lists it in its own `analyses.yml`.
 - pixi environments: `tool` (rfmix, bcftools) for jobs; `notebook`
   (Jupyter, seaborn, sgkit, tskit, ...) for interactive work, not used by
   the workflow.
-- `workflow.py`, `_gwfmodule.py`, `tools/smoke-run.sh`, `.github/workflows/`:
+- `workflow.py`, `_gwfmodule.py`, `tools/`, `.github/workflows/`:
   owned by the template. Do not edit them here; changes belong in
   munch-group-tool and arrive with `copier update`.
 - `docs/`: Quarto site. Keep `configuration.qmd` and `outputs.qmd` in step
@@ -45,8 +45,12 @@ gwf project that lists it in its own `analyses.yml`.
 
 ## Checks
 
-    pixi run test     # unit tests
-    pixi run smoke    # whole example workflow, local backend
+    pixi run test            # unit tests
+    pixi run smoke           # whole example workflow, local backend
+    pixi run release-check   # both, in a fresh clone; before tagging
+
+CI runs the unit tests and the smoke run. Releases are tags (vX.Y.Z) that Kasper
+makes after `pixi run release-check` passes.
 
 A module whose example is too slow for a smoke run gives the smoke task a
 smaller configuration: `tools/smoke-run.sh <timeout> <config>`, which sets
