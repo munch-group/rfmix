@@ -1,0 +1,359 @@
+"""
+Tests for the module's configuration and targets, and for _gwfmodule.
+
+They build the workflow in a temporary folder (nothing runs). Run them with
+`pixi run test`. Keep the tests of _gwfmodule as they are (they belong to the
+template) and change the rest to fit your analysis.
+"""
+
+import contextlib
+import importlib.util
+import sys
+import warnings
+from pathlib import Path
+
+import pytest
+import yaml
+from gwf import Workflow
+
+ROOT = Path(__file__).parent.parent.resolve()
+
+
+def _load(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+ENTRY = _load(ROOT / "rfmix_workflow.py", "_test_entry")
+gm = ENTRY.gm
+
+
+@pytest.fixture(autouse=True)
+def allow_dirty(monkeypatch):
+    # Tests run on working trees with uncommitted changes.
+    monkeypatch.setenv(gm.ALLOW_DIRTY_VAR, "1")
+
+
+EXAMPLE = "data/example"
+
+
+def example_section():
+    config = yaml.safe_load((ROOT / "analyses.yml").read_text())
+    section = dict(config["modules"]["rfmix"])
+    for key in ("path", "output_dir", "run_prefix"):
+        section.pop(key, None)
+    # paths in a temporary working dir: point them back at the repository
+    for analysis in section["analyses"]:
+        for key in ("sample_map", "query_samples", "reference_samples"):
+            if isinstance(analysis.get(key), str):
+                analysis[key] = str(ROOT / analysis[key])
+        for s in analysis["sets"]:
+            vcfs = s["vcfs"]
+            s["vcfs"] = ([str(ROOT / v) for v in vcfs] if isinstance(vcfs, list)
+                         else str(ROOT / vcfs))
+            s["genetic_map"] = str(ROOT / s["genetic_map"])
+    return section
+
+
+def one_analysis(**changes):
+    analysis = {
+        "name": "a",
+        "sample_map": str(ROOT / EXAMPLE / "sample_map.tsv"),
+        "query_samples": ["C1", "C2"],
+        "sets": [{"name": "aut",
+                  "vcfs": [str(ROOT / EXAMPLE / "chr1.vcf.gz"),
+                           str(ROOT / EXAMPLE / "chr2.vcf.gz")],
+                  "chromosomes": ["chr1", "chr2"],
+                  "genetic_map": str(ROOT / EXAMPLE / "genetic_map.tsv")}],
+    }
+    analysis.update(changes)
+    return analysis
+
+
+def build(tmp_path, section=None, **kwargs):
+    gwf = Workflow(working_dir=str(tmp_path))
+    with _nowarn():
+        targets = ENTRY.build(gwf, section or example_section(),
+                              prefix="mod", output_dir="steps/mod", **kwargs)
+    return gwf, targets
+
+
+@contextlib.contextmanager
+def _nowarn():
+    # e.g. "tool environment not installed" in a fresh checkout
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        yield
+
+
+# -- this module ---------------------------------------------------------
+
+def test_example_config_is_valid():
+    gm.validate(example_section(), ENTRY.SCHEMA)
+
+
+def test_example_data_matches_its_config():
+    samples = [line.split("\t")[0] for line in
+               (ROOT / EXAMPLE / "sample_map.tsv").read_text().splitlines()]
+    query = (ROOT / EXAMPLE / "query_samples.txt").read_text().split()
+    assert len(samples) == 20 and len(query) == 5
+    assert not set(samples) & set(query)
+    chroms = {line.split("\t")[0] for line in
+              (ROOT / EXAMPLE / "genetic_map.tsv").read_text().splitlines()}
+    assert chroms == {"chr1", "chr2", "chrX"}
+
+
+def test_targets_are_prefixed_and_write_under_output_dir(tmp_path):
+    gwf, targets = build(tmp_path)
+    assert set(targets) == {"prep", "rfmix"}
+    assert sorted(gwf.targets) == [
+        "mod_prep_example_X", "mod_prep_example_aut",
+        "mod_rfmix_example_X_chrX", "mod_rfmix_example_aut_chr1",
+        "mod_rfmix_example_aut_chr2"]
+    for name, target in gwf.targets.items():
+        for path in target.flattened_outputs():
+            assert (tmp_path / path).resolve().is_relative_to((tmp_path / "steps/mod").resolve())
+
+
+def test_output_paths(tmp_path):
+    gwf, targets = build(tmp_path)
+    prep = gwf.targets["mod_prep_example_aut"]
+    assert prep.outputs == {
+        "reference": "steps/mod/example/aut_ref.bcf",
+        "reference_index": "steps/mod/example/aut_ref.bcf.csi",
+        "query": "steps/mod/example/aut_query.bcf",
+        "query_index": "steps/mod/example/aut_query.bcf.csi"}
+    run = gwf.targets["mod_rfmix_example_X_chrX"]
+    assert run.outputs == {
+        "msp": "steps/mod/example/X_chrX.msp.tsv",
+        "fb": "steps/mod/example/X_chrX.fb.tsv",
+        "Q": "steps/mod/example/X_chrX.rfmix.Q",
+        "sis": "steps/mod/example/X_chrX.sis.tsv"}
+    assert run.inputs["query"] == "steps/mod/example/X_query.bcf"
+    assert run.inputs["reference"] == "steps/mod/example/X_ref.bcf"
+
+
+def test_output_prefix(tmp_path):
+    analysis = one_analysis()
+    analysis["sets"][0]["output_prefix"] = ""
+    gwf, targets = build(tmp_path, {"analyses": [analysis]})
+    assert gwf.targets["mod_rfmix_a_aut_chr1"].outputs["msp"] == "steps/mod/a/chr1.msp.tsv"
+
+
+def test_specs_run_in_tool_env_and_are_stamped(tmp_path):
+    gwf, targets = build(tmp_path)
+    for target in gwf.targets.values():
+        assert "run --frozen" in target.spec and "-e tool" in target.spec
+        assert "pixi.lock sha256" in target.spec
+
+
+def test_specs_do_not_depend_on_location(tmp_path):
+    # Specs must not contain the absolute path of the project, or gwf would
+    # rerun everything when the project is moved or cloned elsewhere.
+    gwf, targets = build(tmp_path, run_prefix=None)
+    for target in gwf.targets.values():
+        assert str(tmp_path) not in target.spec
+
+
+def test_outputs_are_moved_into_place(tmp_path):
+    gwf, targets = build(tmp_path)
+    prep = gwf.targets["mod_prep_example_aut"].spec
+    assert "-o steps/mod/example/aut_ref.bcf.tmp" in prep
+    assert "mv steps/mod/example/aut_ref.bcf.tmp steps/mod/example/aut_ref.bcf" in prep
+    run = gwf.targets["mod_rfmix_example_aut_chr1"].spec
+    assert "-o steps/mod/example/aut_chr1.tmp " in run
+    for ext in ("msp.tsv", "fb.tsv", "rfmix.Q", "sis.tsv"):
+        assert f"mv steps/mod/example/aut_chr1.tmp.{ext} steps/mod/example/aut_chr1.{ext}" in run
+
+
+def test_prep_command(tmp_path):
+    gwf, targets = build(tmp_path)
+    spec = gwf.targets["mod_prep_example_aut"].spec
+    assert "chr1.vcf.gz" in spec and "chr2.vcf.gz" in spec
+    assert "-t chr1,chr2" in spec
+    assert "-q 0.01:minor" in spec
+    # reference samples from the sample map, query samples from the file
+    assert "sample_map.tsv | awk" in spec and "query_samples.txt | awk" in spec
+    inputs = gwf.targets["mod_prep_example_aut"].inputs
+    assert set(inputs) == {"vcfs", "sample_map", "query_samples"}
+
+
+def test_inline_samples_and_no_maf_filter(tmp_path):
+    analysis = one_analysis(reference_samples=["A1", "B1"], min_maf=None)
+    gwf, targets = build(tmp_path, {"analyses": [analysis]})
+    spec = gwf.targets["mod_prep_a_aut"].spec
+    assert "printf" in spec and "A1 B1" in spec and "C1 C2" in spec
+    assert ":minor" not in spec
+    assert set(gwf.targets["mod_prep_a_aut"].inputs) == {"vcfs"}
+
+
+def test_rfmix_command_settings(tmp_path):
+    gwf, targets = build(tmp_path)
+    spec = gwf.targets["mod_rfmix_example_aut_chr2"].spec
+    assert "--chromosome=chr2" in spec
+    assert "-e 3 -G 30 --reanalyze-reference --n-threads=1" in spec
+    assert "-m " in spec and "sample_map.tsv" in spec
+    assert "-g " in spec and "genetic_map.tsv" in spec
+
+    analysis = one_analysis(reanalyze_reference=False, random_seed=7,
+                            rfmix_args="--trees=50",
+                            resources={"rfmix": {"cores": 4}})
+    gwf, targets = build(tmp_path, {"analyses": [analysis], "em_iterations": 1})
+    spec = gwf.targets["mod_rfmix_a_aut_chr1"].spec
+    assert "-e 1 -G 100 --random-seed=7 --n-threads=4 --trees=50" in spec
+    assert "--reanalyze-reference" not in spec
+
+
+def test_resources(tmp_path):
+    gwf, targets = build(tmp_path, {"analyses": [one_analysis()],
+                                    "resources": {"prep": {"memory": "16g"}}})
+    assert gwf.targets["mod_prep_a_aut"].options["memory"] == "16g"
+    assert gwf.targets["mod_prep_a_aut"].options["cores"] == 2
+    assert gwf.targets["mod_rfmix_a_aut_chr1"].options["cores"] == 10
+
+
+def test_unknown_key_is_rejected(tmp_path):
+    section = example_section()
+    section["analyses"][0]["generation"] = 5
+    with pytest.raises(gm.ConfigError, match="unknown key 'generation'"):
+        build(tmp_path, section)
+
+
+def test_missing_keys_are_reported(tmp_path):
+    analysis = one_analysis()
+    del analysis["sample_map"]
+    del analysis["sets"][0]["genetic_map"]
+    with pytest.raises(gm.ConfigError) as e:
+        build(tmp_path, {"analyses": [analysis]})
+    assert "'sample_map'" in str(e.value) and "'genetic_map'" in str(e.value)
+
+
+def test_duplicate_names_are_rejected(tmp_path):
+    section = {"analyses": [one_analysis(), one_analysis()]}
+    with pytest.raises(gm.ConfigError, match="unique"):
+        build(tmp_path, section)
+    analysis = one_analysis()
+    analysis["sets"].append(dict(analysis["sets"][0]))
+    with pytest.raises(gm.ConfigError, match="set names must be unique"):
+        build(tmp_path, {"analyses": [analysis]})
+
+
+def test_records_are_written(tmp_path):
+    build(tmp_path)
+    out = tmp_path / "steps/mod"
+    assert (out / "config.yml").exists()
+    assert (out / "provenance.json").exists()
+    history = (out / "provenance-history.jsonl").read_text().splitlines()
+    build(tmp_path)  # unchanged: no new history line
+    assert (out / "provenance-history.jsonl").read_text().splitlines() == history
+
+
+def test_earlier_interface(tmp_path):
+    autosomes = ["chr1", "chr2"]
+    vcf_files = {c: f"vcf/{c}.vcf.gz" for c in [*autosomes, "chrX", "chrX_all"]}
+    with _nowarn():
+        gwf, targets = ENTRY.rfmix_workflow(
+            gwf=Workflow(working_dir=str(tmp_path)),
+            analyzes=[{"analysis": "baboons", "ref_samples": ["r1", "r2"],
+                       "query_samples": ["q1"]}],
+            output_dir="steps/rfmix/", vcf_files=vcf_files,
+            autosome_rec_map="maps/aut.txt", x_rec_map="maps/x.txt",
+            autosomes=autosomes, account="myaccount")
+    assert {k: len(v) for k, v in targets.items()} == {
+        "prep_auto": 1, "prep_x_female": 1, "prep_x_all": 1,
+        "rfmix_auto": 2, "rfmix_x_female": 1, "rfmix_x_all": 1}
+    prep = targets["prep_auto"][0]
+    assert prep.outputs["reference"] == "steps/rfmix/baboons/aut_ref.bcf"
+    assert prep.outputs["query"] == "steps/rfmix/baboons/aut_query.bcf"
+    assert prep.options["memory"] == "30g" and prep.options["account"] == "myaccount"
+    assert [t.outputs["msp"] for t in targets["rfmix_auto"]] == [
+        "steps/rfmix/baboons/chr1.msp.tsv", "steps/rfmix/baboons/chr2.msp.tsv"]
+    assert targets["rfmix_x_female"][0].outputs["msp"] == "steps/rfmix/baboons/female_chrX.msp.tsv"
+    assert targets["rfmix_x_all"][0].outputs["msp"] == "steps/rfmix/baboons/all_chrX.msp.tsv"
+    assert targets["rfmix_x_all"][0].inputs["sample_map"] == "steps/rfmix/baboons/ref_names.txt"
+    assert targets["prep_x_all"][0].inputs["vcfs"] == ["vcf/chrX_all.vcf.gz"]
+
+
+# -- _gwfmodule (template) -----------------------------------------------
+
+def test_validate_fills_defaults_and_reports_all_errors():
+    schema = {"type": "object", "required": ["a"],
+              "properties": {"a": {"type": "integer", "minimum": 1},
+                             "b": {"type": "string", "default": "x"}},
+              "additionalProperties": False}
+    assert gm.validate({"a": 2}, schema) == {"a": 2, "b": "x"}
+    with pytest.raises(gm.ConfigError) as e:
+        gm.validate({"a": 0, "c": 1}, schema)
+    assert "less than 1" in str(e.value) and "unknown key 'c'" in str(e.value)
+    with pytest.raises(gm.ConfigError, match="expected integer"):
+        gm.validate({"a": True}, schema)
+
+
+def test_write_if_changed(tmp_path):
+    p = tmp_path / "f.txt"
+    assert gm.write_if_changed(p, "a")
+    assert not gm.write_if_changed(p, "a")
+    assert gm.write_if_changed(p, "b")
+
+
+def test_stamp_changes_with_content(tmp_path):
+    gwf = Workflow(working_dir=str(tmp_path))
+    with _nowarn():
+        m = gm.Module(ROOT, gwf, {}, {"type": "object"}, prefix="x", output_dir="out")
+    f = tmp_path / "script.py"
+    f.write_text("print(1)")
+    before = m.stamp(f)
+    f.write_text("print(2)")
+    assert m.stamp(f) != before
+
+
+def test_dirty_repository_is_refused(tmp_path, monkeypatch):
+    monkeypatch.delenv(gm.ALLOW_DIRTY_VAR)
+    state = {"dirty": True, "changes": [" M file.py"]}
+    with pytest.raises(gm.DirtyRepositoryError):
+        gm._check_clean("Module x", state)
+    gm._check_clean("Module x", {"dirty": False, "changes": []})
+
+
+def test_target_name_is_valid():
+    assert gm.target_name("my-mod", "gc", "a b") == "my_mod_gc_a_b"
+    assert gm.target_name("1x") == "_1x"
+
+
+def test_workflow_from_yaml_with_references(tmp_path):
+    (tmp_path / "analyses.yml").write_text(yaml.safe_dump({
+        "modules": {
+            "first": {"path": str(ROOT), "analyses": [one_analysis()]},
+            "second": {"path": str(ROOT), "output_dir": "steps/second",
+                       "analyses": [one_analysis(
+                           name="b", sample_map="@first:prep/a_aut:query")]},
+        }}))
+    with _nowarn():
+        gwf, targets = gm.workflow_from_yaml(tmp_path / "analyses.yml")
+    query = targets["first"]["prep"][0].outputs["query"]
+    assert targets["second"]["rfmix"][0].inputs["sample_map"] == query
+    assert "first_prep_a_aut" in gwf.targets and "second_rfmix_b_aut_chr2" in gwf.targets
+
+
+def test_bad_reference_is_reported():
+    with pytest.raises(gm.ConfigError, match="no module"):
+        gm.resolve_refs("@nope:gc", {})
+    assert gm.resolve_refs("@@literal", {}) == "@literal"
+
+
+def test_workflow_from_yaml_with_root(tmp_path):
+    # e.g. a smoke-run configuration in a subfolder (GWF_ANALYSES), whose
+    # paths are relative to the workflow folder
+    (tmp_path / "smoke").mkdir()
+    (tmp_path / "smoke/analyses.yml").write_text(yaml.safe_dump({
+        "modules": {"m": {"path": str(ROOT), "output_dir": "steps/m",
+                          "analyses": [one_analysis(
+                              sample_map="data/example/sample_map.tsv")]}}}))
+    with _nowarn():
+        gwf, targets = gm.workflow_from_yaml(tmp_path / "smoke/analyses.yml",
+                                             root=tmp_path)
+    assert gwf.working_dir == str(tmp_path)
+    assert (tmp_path / "steps/m/provenance.json").exists()

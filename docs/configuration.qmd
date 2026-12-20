@@ -1,0 +1,124 @@
+---
+title: Configuration
+---
+
+The workflow is configured in `analyses.yml`. The same file format serves a
+standalone run of this module and a parent project combining several modules:
+
+```yaml
+account: my-slurm-account        # optional: Slurm account for every target
+defaults: {walltime: "02:00:00"} # optional: gwf options for every target
+
+modules:
+  rfmix:                         # key: prefixes every target name
+    path: .                      # the module's folder
+    output_dir: steps/rfmix      # optional, default steps/<key>
+    # the module's own configuration:
+    min_maf: 0.01
+    analyses:
+      - name: baboons
+        sample_map: data/ref_names.txt          # reference sample <tab> population
+        query_samples: data/query_samples.txt   # or a YAML list
+        sets:
+          - name: aut
+            vcfs: [vcf/chr1.vcf.gz, vcf/chr2.vcf.gz]
+            chromosomes: [chr1, chr2]
+            genetic_map: data/autosome_map.tsv
+          - name: X
+            vcfs: vcf/chrX.vcf.gz
+            chromosomes: [chrX]
+            genetic_map: data/x_map.tsv
+```
+
+Paths are relative to the folder holding `analyses.yml`. The configuration is
+checked against `SCHEMA` in `rfmix_workflow.py` when the workflow is
+defined: unknown keys, missing keys and wrong types are errors, and defaults
+are filled in. The configuration actually used is written to
+`<output_dir>/config.yml`.
+
+## What runs
+
+For each analysis and each of its sets of chromosomes:
+
+1. `prep` concatenates the set's VCF files, keeps the set's chromosomes,
+   and writes the reference samples and the query samples to two BCF files
+   (with indexes). Sites are filtered on minor allele frequency in each file
+   separately (`min_maf`).
+2. `rfmix` runs RFMix on each chromosome of the set, with the analysis's
+   sample map and the set's genetic map.
+
+## The module's keys
+
+These settings apply to every analysis; an analysis can override each of
+them (except `analyses`).
+
+| Key | Default | Meaning |
+|:---|:---|:---|
+| `min_maf` | 0.01 | minimum minor allele frequency (`bcftools view -q MAF:minor`), in the reference and query files separately; `null` keeps every site |
+| `em_iterations` | 3 | RFMix `-e`: maximum number of EM iterations |
+| `generations` | 100 | RFMix `-G`: average number of generations since admixture |
+| `reanalyze_reference` | true | RFMix `--reanalyze-reference` |
+| `random_seed` | null | RFMix `--random-seed`; null uses RFMix's default |
+| `rfmix_args` | `""` | further RFMix options, as given, e.g. `"--crf-spacing=0.2 --trees=200"` |
+| `resources` | | gwf options per step (`prep`, `rfmix`) |
+| `analyses` | required | list of analyses, below |
+
+Each analysis:
+
+| Key | Default | Meaning |
+|:---|:---|:---|
+| `name` | required | label used in target names and output folders |
+| `sample_map` | required | RFMix sample map: reference sample and population, tab-separated, one per line |
+| `query_samples` | required | the samples to infer local ancestry for: a list, or a file with one per line |
+| `reference_samples` | the sample map's samples | reference samples to extract: a list, or a file |
+| `sets` | required | sets of chromosomes, below |
+
+Each set:
+
+| Key | Default | Meaning |
+|:---|:---|:---|
+| `name` | required | label used in target and file names (`aut`, `X`, ...) |
+| `vcfs` | required | VCF or BCF file(s) holding both reference and query samples, concatenated in the order given (one file per chromosome, or one file for all) |
+| `chromosomes` | required | chromosomes to keep and run RFMix on, as named in the VCFs |
+| `genetic_map` | required | RFMix genetic map: chromosome, position, cM; tab-separated, no header |
+| `output_prefix` | `<set name>_` | prefix of the RFMix output files |
+
+## Resources
+
+Every step takes gwf options (`cores`, `memory`, `walltime`, `account`, ...),
+module-wide or per analysis; the analysis's own win. The defaults are
+`prep`: 2 cores, 8g, 4 hours; `rfmix`: 10 cores, 200g, 12 hours. RFMix is
+given as many threads as the target has cores.
+
+```yaml
+    resources:
+      rfmix: {cores: 16, memory: 300g, walltime: "24:00:00"}
+    analyses:
+      - name: small
+        ...
+        resources:
+          rfmix: {cores: 4, memory: 32g}
+```
+
+## Other keys of a module section
+
+| Key | Meaning |
+|:---|:---|
+| `path` | folder of the module |
+| `output_dir` | folder for all of the module's output, default `steps/<key>` |
+| `run_prefix` | replaces the command that runs tools in the module's pixi `tool` environment, e.g. `""` to use the programs on `PATH` (not reproducible) |
+
+## The earlier Python interface
+
+Workflows written for the module before it moved to the template call
+`rfmix_workflow(gwf, analyzes, output_dir, vcf_files, autosome_rec_map,
+x_rec_map)`. That still works, through `rfmix_workflow.py` (not
+`workflow.py`, which is now the standalone entry point):
+
+```python
+from modules.rfmix.rfmix_workflow import rfmix_workflow
+```
+
+It writes the same files as before, but the target names are new, and the
+sample map must still be at `<output_dir>/<analysis>/ref_names.txt`. New
+projects should use `analyses.yml`.

@@ -1,0 +1,62 @@
+# rfmix
+
+A gwf analysis module made from the munch-group-tool Copier template
+(`.copier-answers.yml` records the version). It runs standalone (`gwf run` in
+this folder, configured by `analyses.yml`) and as a git submodule of a parent
+gwf project that lists it in its own `analyses.yml`.
+
+## Files
+
+- `rfmix_workflow.py`: `SCHEMA` (the module's configuration) and
+  `build(gwf, config, *, prefix, output_dir, run_prefix)`, which adds the
+  targets and returns them as `{step: [targets]}`. The module's own code.
+  Steps: `prep` (bcftools: reference and query BCFs per analysis and set of
+  chromosomes) and `rfmix` (one target per chromosome). `rfmix_workflow()`
+  at the end is the earlier Python interface, kept for old parent
+  workflows (same output files, new target names); `test_earlier_interface`
+  covers it.
+- `scripts/`: none so far; the specs call bcftools and rfmix directly.
+- `data/example/`: simulated example (msprime, `make_example.py`), used by
+  `analyses.yml` and the smoke run. Keep it small.
+- pixi environments: `tool` (rfmix, bcftools) for jobs; `notebook`
+  (Jupyter, seaborn, sgkit, tskit, ...) for interactive work, not used by
+  the workflow.
+- `workflow.py`, `_gwfmodule.py`, `tools/smoke-run.sh`, `.github/workflows/`:
+  owned by the template. Do not edit them here; changes belong in
+  munch-group-tool and arrive with `copier update`.
+- `docs/`: Quarto site. Keep `configuration.qmd` and `outputs.qmd` in step
+  with `SCHEMA` and the targets.
+
+## Rules (they keep results reproducible)
+
+- `*_workflow.py` imports only the standard library, PyYAML and gwf: it runs
+  in the parent project's Python. Analysis software goes in
+  `[feature.tool.dependencies]` in pixi.toml and runs via `m.run` in specs.
+- No work at import time, no global state, no mutable default arguments.
+- Targets: `m.target_name(step, analysis)`, outputs only under `m.path(...)`,
+  `working_dir=m.workdir` on every AnonymousTarget, and every spec starts
+  with `m.stamp(<scripts and config files it reads>)`. Write to a temporary
+  file and `mv` it into place last.
+- No absolute paths in specs (gwf hashes spec text; moving the project must
+  not rerun anything). Use `m.script()`, `m.file()`, `m.path()`.
+- Every configuration key is in `SCHEMA` with a description.
+- External data: https, a versioned source, a sha256 check in the target.
+- After changing pixi.toml: `pixi install --all`, commit pixi.lock.
+
+## Checks
+
+    pixi run test     # unit tests
+    pixi run smoke    # whole example workflow, local backend
+
+A module whose example is too slow for a smoke run gives the smoke task a
+smaller configuration: `tools/smoke-run.sh <timeout> <config>`, which sets
+`GWF_ANALYSES` (read by workflow.py; paths stay relative to the module).
+
+Defining the workflow fails on uncommitted changes unless `GWF_ALLOW_DIRTY=1`
+is set (the pixi tasks set it).
+
+GWF reference: https://gwf.app/. In gwf 2.1, the local backend ignores
+executors (hence `m.run`), `AnonymousTarget`'s default `working_dir` is "."
+(the folder gwf was started from), spec hashes are off unless
+`use_spec_hashes` is set (the template's `.gwfconf.json` sets it), and the
+local backend's settings are `backend.local.port` / `backend.local.host`.
