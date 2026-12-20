@@ -49,8 +49,8 @@ gwf project that lists it in its own `analyses.yml`.
     pixi run smoke           # whole example workflow, local backend
     pixi run release-check   # both, in a fresh clone; before tagging
 
-CI runs the unit tests and the smoke run. Releases are tags (vX.Y.Z) that Kasper
-makes after `pixi run release-check` passes.
+CI runs the unit tests and the smoke run. Releases are tags (vX.Y.Z) that Kasper makes with `pixi run release
+<major|minor|patch>` (tools/release.sh, which runs release-check first).
 
 A module whose example is too slow for a smoke run gives the smoke task a
 smaller configuration: `tools/smoke-run.sh <timeout> <config>`, which sets

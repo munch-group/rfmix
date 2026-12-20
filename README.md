@@ -68,7 +68,8 @@ standalone entry point.
 ```bash
 pixi run test
 pixi run smoke
-pixi run release-check   # before tagging a release
+pixi run release-check   # the checks before a release
+pixi run release minor   # release a version (GitHub release and tag)
 ```
 
 The `notebook` environment (`pixi shell -e notebook`) has Jupyter, seaborn,
