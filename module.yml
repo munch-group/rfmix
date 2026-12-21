@@ -1,0 +1,15 @@
+# What this module does, for the module catalogue that tells Claude (and
+# people) which module to use for a task. Keep it in step with SCHEMA and
+# docs/ when the module changes; the version comes from pixi.toml.
+summary: local ancestry inference with RFMix
+tasks: [local ancestry, local ancestry inference, admixture tracts, RFMix]
+status: stable
+inputs:
+  - phased VCF(s) per set of chromosomes
+  - sample_map: reference sample <tab> population
+  - query_samples: file with one sample per line, or a list
+  - genetic map per set of chromosomes
+outputs:
+  - "steps/rfmix/: RFMix .msp.tsv, .fb.tsv, .Q and .sis.tsv per chromosome"
+settings: [min_maf, em_iterations, generations, reanalyze_reference]
+notes: rfmix_workflow() keeps the pre-template Python interface for old parent workflows. Smoke run about 2 minutes.
