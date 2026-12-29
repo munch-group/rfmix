@@ -61,6 +61,7 @@ them (except `analyses`).
 | `random_seed` | null | RFMix `--random-seed`; null uses RFMix's default |
 | `rfmix_args` | `""` | further RFMix options, as given, e.g. `"--crf-spacing=0.2 --trees=200"` |
 | `resources` | | gwf options per step (`prep`, `rfmix`) |
+| `notebooks` | `true` | run the module's standard notebooks for each analysis (gwf options: the step `notebooks`) |
 | `analyses` | required | list of analyses, below |
 
 Each analysis:

@@ -66,7 +66,7 @@ RFMIX_OUTPUTS = {"msp": "msp.tsv", "fb": "fb.tsv", "Q": "rfmix.Q", "sis": "sis.t
 
 _RESOURCES = {
     "type": "object", "additionalProperties": False,
-    "properties": {step: gm.RESOURCES_SCHEMA for step in STEPS},
+    "properties": {step: gm.RESOURCES_SCHEMA for step in (*STEPS, "notebooks")},
 }
 
 #: Settings given for the module as a whole and overridable per analysis.
@@ -119,6 +119,7 @@ SCHEMA = {
            for key, schema in _SETTINGS.items()},
         "resources": {**_RESOURCES,
                       "description": "gwf options per step (prep, rfmix) for all analyses"},
+        "notebooks": gm.NOTEBOOKS_SCHEMA,
         "analyses": {
             "type": "array", "minItems": 1,
             "items": {
@@ -300,6 +301,9 @@ def build(gwf, config, *, prefix=DEFAULT_PREFIX, output_dir=DEFAULT_OUTPUT_DIR,
       {output_dir}/{analysis}/{output_prefix}{chromosome}.msp.tsv, .fb.tsv,
       .rfmix.Q, .sis.tsv
 
+    `notebooks` (`notebook`) runs the module's standard notebooks for each
+    analysis: {output_dir}/notebooks/{analysis}/nb01_summary.ipynb, ...
+
     `config` is the module's section of analyses.yml (see SCHEMA). Target
     names start with `prefix`. `run_prefix` replaces the command prefix that
     runs the tools in this module's pixi `tool` environment.
@@ -317,6 +321,7 @@ def build(gwf, config, *, prefix=DEFAULT_PREFIX, output_dir=DEFAULT_OUTPUT_DIR,
             raise gm.ConfigError(f"{prefix}: analysis {name}: set names must "
                                  f"be unique: {dupes}")
 
+        results = {key: defaultdict(dict) for key in RFMIX_OUTPUTS}
         for chrom_set in analysis["sets"]:
             set_name = chrom_set["name"]
             vcfs = chrom_set["vcfs"]
@@ -336,14 +341,23 @@ def build(gwf, config, *, prefix=DEFAULT_PREFIX, output_dir=DEFAULT_OUTPUT_DIR,
 
             output_prefix = chrom_set.get("output_prefix", f"{set_name}_")
             for chromosome in chromosomes:
-                targets["rfmix"].append(gwf.target_from_template(
+                run = gwf.target_from_template(
                     m.target_name("rfmix", name, set_name, chromosome),
                     rfmix(m, chromosome, prepared.outputs["query"],
                           prepared.outputs["reference"], analysis["sample_map"],
                           chrom_set["genetic_map"],
                           m.path(name, f"{output_prefix}{chromosome}"), settings,
                           m.resources("rfmix", analysis, cores=10, memory="200g",
-                                      walltime="12:00:00"))))
+                                      walltime="12:00:00")))
+                targets["rfmix"].append(run)
+                for key in results:
+                    results[key][set_name][chromosome] = run.outputs[key]
+
+        files = {key: analysis[key] for key in ("sample_map", "reference_samples", "query_samples")
+                 if isinstance(analysis.get(key), str)}
+        targets["notebooks"] += m.notebooks(analysis, {
+            "nb01_summary.ipynb": {**files, **results},
+        }, memory="4g", walltime="00:30:00")
 
     return dict(targets)
 
@@ -401,7 +415,7 @@ def rfmix_workflow(gwf=None, analyzes=None, output_dir=None, vcf_files=None,
                  "output_prefix": "all_"},
             ],
         })
-    built = build(gwf, {"analyses": analyses, "resources": resources},
+    built = build(gwf, {"analyses": analyses, "resources": resources, "notebooks": False},
                   prefix=prefix, output_dir=output_dir)
 
     keys = {}
